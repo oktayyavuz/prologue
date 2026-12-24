@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Prologue'u siler, önceki giriş ve açılış temalarını geri getirir. Yönetici yetkisiyle çalışır.
+set -euo pipefail
+[ "$(id -u)" = 0 ] || { echo "Yönetici yetkisi gerekli." >&2; exit 1; }
+DURUM=/var/lib/prologue; BURASI="$(dirname "$(realpath "$0")")"
+rm -f /etc/sddm.conf.d/zz-prologue.conf
+[ ! -f "$DURUM/sddm.conf.yedek" ] || cp "$DURUM/sddm.conf.yedek" /etc/sddm.conf
+if [ "$(plymouth-set-default-theme 2>/dev/null)" = prologue ]; then
+  t="$(cat "$DURUM/onceki-plymouth" 2>/dev/null || true)"
+  if [ -n "$t" ] && [ -d "/usr/share/plymouth/themes/$t" ]; then plymouth-set-default-theme "$t"; else plymouth-set-default-theme --reset; fi
+  echo "Önceki açılış ekranı geri geliyor..."; "$BURASI/onyukleme"
+fi
+rm -rf /usr/share/sddm/themes/prologue /usr/share/plymouth/themes/prologue "$DURUM" /usr/local/bin/prologue \
+  /usr/local/share/applications/io.github.oktayyavuz.prologue.desktop /usr/local/share/icons/hicolor/256x256/apps/io.github.oktayyavuz.prologue.png /usr/local/share/prologue
+echo "Prologue kaldırıldı."

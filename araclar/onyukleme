@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Dağıtımın kendi aracıyla önyükleme görüntüsünü yeniden üretir.
+set -euo pipefail
+if command -v limine-mkinitcpio >/dev/null; then limine-mkinitcpio
+elif command -v mkinitcpio >/dev/null; then
+  kancalar="$(grep -hsE '^HOOKS' /etc/mkinitcpio.conf /etc/mkinitcpio.conf.d/*.conf || true)"
+  grep -qw plymouth <<< "$kancalar" || echo "Not: mkinitcpio HOOKS satırında plymouth yok; animasyon ancak eklenince görünür." >&2
+  mkinitcpio -P
+elif command -v update-initramfs >/dev/null; then update-initramfs -u -k all
+elif command -v dracut >/dev/null; then dracut --force --regenerate-all
+else echo "Önyükleme aracı bulunamadı (mkinitcpio, dracut, update-initramfs)." >&2; exit 1; fi

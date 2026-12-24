@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# Video ya da resimlerden sahne klasörü hazırlar.
+#   hazirla <çıktı klasörü> <dosya[::ad]>...
+# Her sahne için: kare.jpg (ilk kare), varsa sahne.<uzantı> (video), sonunda sahneler.js
+# İlk sahneden ayrıca açılış ekranının parçaları çıkar: acilis/{renk,murekkep}-N.png
+set -euo pipefail
+export LC_ALL=C
+[ $# -ge 2 ] || { sed -n '2,3p' "$0" | cut -c3-; exit 2; }
+KAYNAK="$(dirname "$(dirname "$(realpath "$0")")")"
+CIKTI="$1"; shift
+EN="${PROLOGUE_EN:-1920}"; BOY="${PROLOGUE_BOY:-1080}"; PARCA=8
+for k in ffmpeg ffprobe awk od; do command -v $k >/dev/null || { echo "Gerekli: $k" >&2; exit 1; }; done
+ff() { ffmpeg -v error -nostdin -y "$@"; }
+kacis() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; printf '%s' "${s//[$'\n\r\t']/ }"; }
+
+rm -rf "$CIKTI/sahneler" "$CIKTI/acilis"; mkdir -p "$CIKTI/sahneler" "$CIKTI/acilis"
+JS="$CIKTI/sahneler/sahneler.js"; printf '.pragma library\nvar liste = [\n' > "$JS"
+
+n=0
+for oge in "$@"; do
+  dosya="${oge%%::*}"; ad="${oge#*::}"
+  [ "$ad" != "$oge" ] || { ad="${dosya##*/}"; ad="${ad%.*}"; }
+  [ -r "$dosya" ] || { echo "Okunamadı: $dosya" >&2; exit 1; }
+  n=$((n + 1)); K="$CIKTI/sahneler/$n"; mkdir -p "$K"
+  ff -i "$dosya" -frames:v 1 -vf "scale=$EN:$BOY:force_original_aspect_ratio=increase:flags=lanczos,crop=$EN:$BOY" -q:v 2 "$K/kare.jpg"
+  sure="$(ffprobe -v error -select_streams v:0 -show_entries format=duration -of csv=p=0 "$dosya" 2>/dev/null | head -1)"
+  bicim="$(ffprobe -v error -show_entries format=format_name -of csv=p=0 "$dosya" | head -1)"
+  video=""
+  case "$bicim" in *_pipe|image2*) ;; *)
+    if awk "BEGIN{exit !(\"${sure:-0}\"+0 > 0.2)}"; then
+      # Giriş ekranında ses yok; olduğu gibi kopyalanır, yalnız ses izi atılır.
+      case "$bicim" in *mp4*) u=mp4 ;; *matroska*|*webm*) u=mkv ;; *) u="" ;; esac
+      if [ -n "$u" ]; then ff -i "$dosya" -map 0:v:0 -c copy -an "$K/sahne.$u"
+      else u=mp4; ff -i "$dosya" -map 0:v:0 -an -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2" -c:v libx264 -crf 18 -pix_fmt yuv420p "$K/sahne.mp4"; fi
+      video="sahne.$u"
+    fi ;;
+  esac
+  # Yazının duracağı sakin taraf, o tarafın aydınlığı ve sahnenin baskın rengi
+  bilgi="$(ff -i "$K/kare.jpg" -vf scale=64:36:flags=area -f rawvideo -pix_fmt rgb24 - | od -An -v -tu1 -w3 | awk '
+    function mutlak(a) { return a < 0 ? -a : a }
+    { i = NR - 1; x = i % 64; y = int(i / 64); r = $1/255; g = $2/255; b = $3/255
+      l = .2126*r + .7152*g + .0722*b; L[x, y] = l
+      if (y > 2 && y < 34) {
+        e = (x ? mutlak(l - L[x-1, y]) : 0) + (y ? mutlak(l - L[x, y-1]) : 0)
+        if (x >= 3 && x < 25) { es += e; ls += l; ns++ }
+        if (x >= 39 && x < 61) { ea += e; la += l; na++ }
+      }
+      mx = r > g ? (r > b ? r : b) : (g > b ? g : b); mn = r < g ? (r < b ? r : b) : (g < b ? g : b); d = mx - mn
+      if (d > .12 && mx > .2) {
+        h = mx == r ? (g-b)/d + (g < b ? 6 : 0) : mx == g ? (b-r)/d + 2 : (r-g)/d + 4
+        k = int(h * 4) % 24; w = d * d * mx; W[k] += w; R[k] += r*w; G[k] += g*w; B[k] += b*w }
+    }
+    END {
+      en = -1; for (k = 0; k < 24; k++) { t = W[k] + .5*W[(k+1)%24] + .5*W[(k+23)%24]; if (t > en) { en = t; s = k } }
+      if (en < 4) { r = g = b = .95 } else {
+        r = R[s]/W[s]; g = G[s]/W[s]; b = B[s]/W[s]; mx = r > g ? (r > b ? r : b) : (g > b ? g : b)
+        r /= mx; g /= mx; b /= mx
+        # koyu zeminde okunacak kadar aç
+        for (z = 0; z < 20 && .2126*r + .7152*g + .0722*b < .5; z++) { r += (1-r)*.08; g += (1-g)*.08; b += (1-b)*.08 } }
+      sag = ea/na < es/ns * .92; l = sag ? la/na : ls/ns
+      printf "%s %s #%02x%02x%02x", (sag ? "sag" : "sol"), (l > .6 ? "true" : "false"), r*255, g*255, b*255 }')"
+  read -r taraf acik vurgu <<< "$bilgi"
+  printf '  {"no": %d, "ad": "%s", "video": "%s", "taraf": "%s", "acik": %s, "vurgu": "%s"},\n' "$n" "$(kacis "$ad")" "$video" "$taraf" "$acik" "$vurgu" >> "$JS"
+  echo "  $n. $ad"
+done
+echo ']' >> "$JS"
+
+# Mürekkep hali koyu sahnelerde de seçilsin: parlak kesimin tonu orta-açığa gelecek kadar açılır.
+gama="$(ff -i "$CIKTI/sahneler/1/kare.jpg" -vf scale=64:36:flags=area,format=gray -f rawvideo - | od -An -v -tu1 -w1 | sort -n | awk '
+  { v[NR] = $1 / 255 } END { p = v[int(NR * .9)]; if (p < .02) p = .02; if (p > .95) p = .95
+  g = log(p) / log(.62); if (g < 1) g = 1; if (g > 3) g = 3; printf "%.2f", g }')"
+
+# Açılış ekranı: ilk sahne çapraz kesilmiş parçalara ayrılır. Parçalar üstten alta sola yatar.
+EGIM=$((BOY / 5)); E=$(((EN + EGIM + PARCA - 1) / PARCA)); G=$((E + EGIM))
+for p in $(seq 0 $((PARCA - 1))); do
+  sol=$((p * E - EGIM))
+  # kenar çizgisi 1.5 piksel yumuşar, iki parça üst üste binmez
+  alfa="255*clip(X-($EGIM*(1-(Y+0.5)/H))+0.5\,0\,1)*clip($EGIM*(1-(Y+0.5)/H)+$E-X+0.5\,0\,1)"
+  ortak="pad=iw+2*$G:ih:$G:0:black,fillborders=left=$G:right=$G:mode=mirror,crop=$G:$BOY:$((sol + G)):0,format=rgba"
+  ff -i "$CIKTI/sahneler/1/kare.jpg" -filter_complex "
+    color=black:s=${G}x$BOY,format=gray,geq=lum='$alfa',split[a][b];
+    [0]format=gbrp,split[x][y];
+    [x]$ortak[r]; [r][a]alphamerge[renk];
+    [y]hue=s=0,lutrgb=r='255*pow(val/255\,1/$gama)':g='255*pow(val/255\,1/$gama)':b='255*pow(val/255\,1/$gama)',curves=all='0/0 0.2/0.06 0.5/0.46 0.75/0.86 1/1',$ortak[m]; [m][b]alphamerge[murekkep]" \
+    -map '[renk]' -frames:v 1 "$CIKTI/acilis/renk-$p.png" -map '[murekkep]' -frames:v 1 -pix_fmt ya8 "$CIKTI/acilis/murekkep-$p.png" &
+  [ $((p % 4)) -ne 3 ] || wait
+done; wait
+for p in $(seq 0 $((PARCA - 1))); do
+  [ -s "$CIKTI/acilis/renk-$p.png" ] && [ -s "$CIKTI/acilis/murekkep-$p.png" ] || { echo "Açılış parçaları üretilemedi." >&2; exit 1; }
+done
+# parola kutusu ve çentiği
+ff -f lavfi -i color=black:s=520x130 -frames:v 1 -vf format=rgba,colorchannelmixer=aa=0.82 "$CIKTI/acilis/kutu.png"
+ff -f lavfi -i color=white:s=14x26 -frames:v 1 -vf "format=rgba,geq=r=255:g=255:b=255:a='255*clip(X-5*(1-Y/H)+0.5\,0\,1)*clip(5*(1-Y/H)+8-X+0.5\,0\,1)'" "$CIKTI/acilis/centik.png"
+{ printf 'EN = %d; BOY = %d; PARCA = %d; ADIM = %d; EGIM = %d;\n\n' "$EN" "$BOY" "$PARCA" "$E" "$EGIM"; cat "$KAYNAK/acilis/govde.script"; } > "$CIKTI/acilis/prologue.script"
+cp "$KAYNAK/acilis/prologue.plymouth" "$CIKTI/acilis/"

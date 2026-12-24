@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Prologue: açılış animasyonu ve giriş ekranı sahneleri
+#   prologue                      sahne seçme penceresi
+#   prologue sahne <dosya>...     bu video ya da resimleri kullan (ilki açılışta görünür)
+#   prologue dene                 giriş ekranını bir pencerede dene (parola denetlenmez)
+#   prologue kaldir               kaldır, önceki temalara dön
+set -euo pipefail
+KAYNAK="$(dirname "$(realpath "$0")")"; [ -d "$KAYNAK/araclar" ] || KAYNAK=/usr/local/share/prologue
+AD=io.github.oktayyavuz.prologue
+yetki() { if [ -t 0 ] || ! command -v pkexec >/dev/null; then sudo "$@"; else pkexec "$@"; fi; }
+bildir() { echo "$1"; [ -t 1 ] || notify-send -a Prologue -i $AD "Prologue" "$1" 2>/dev/null || true; }
+dil() { case "${LC_ALL:-${LC_MESSAGES:-${LANG:-en}}}" in tr*) echo tr ;; *) echo en ;; esac; }
+
+kur() {
+  local o="${XDG_CACHE_HOME:-$HOME/.cache}" g; mkdir -p "$o"; g="$(mktemp -d "$o/prologue.XXXXXX")"
+  # shellcheck disable=SC2064
+  trap "rm -rf '$g'" EXIT
+  echo "Sahneler hazırlanıyor..."
+  local olcu; olcu="$(cat /sys/class/drm/card*-eDP*/modes /sys/class/drm/card*/modes 2>/dev/null | head -1 || true)"
+  if [[ "$olcu" =~ ^([0-9]+)x([0-9]+)$ ]] && [ "${BASH_REMATCH[1]}" -ge 1024 ] && [ "${BASH_REMATCH[1]}" -ge "${BASH_REMATCH[2]}" ]; then
+    export PROLOGUE_EN="${PROLOGUE_EN:-${BASH_REMATCH[1]}}" PROLOGUE_BOY="${PROLOGUE_BOY:-${BASH_REMATCH[2]}}"
+  fi
+  "$KAYNAK/araclar/hazirla" "$g/yeni" "$@"
+  mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}"; printf '%s\n' "$@" > "${XDG_CONFIG_HOME:-$HOME/.config}/prologue-sahneler"
+  if yetki "$KAYNAK/araclar/uygula" "$g/yeni" "$(dil)"; then bildir "Hazır. Bir sonraki açılışta göreceksin."
+  else bildir "Uygulanamadı, eski hali duruyor."; return 1; fi
+}
+
+case "${1:-}" in
+  sahne) shift; [ $# -gt 0 ] || { echo "Dosya ver: prologue sahne <video ya da resim>..." >&2; exit 2; }; kur "$@" ;;
+  dene)
+    T="$KAYNAK/giris"; [ -d /usr/share/sddm/themes/prologue ] && T=/usr/share/sddm/themes/prologue
+    exec sddm-greeter-qt6 --test-mode --theme "$T" ;;
+  kaldir) yetki "$KAYNAK/araclar/kaldir" ;;
+  -h|--help|--yardim|yardim) sed -n '2,6p' "$0" | cut -c3- ;;
+  "")
+    command -v qml6 >/dev/null || { echo "Pencere için qml6 gerekli (qt6-declarative). 'prologue sahne <dosya>...' yine çalışır." >&2; exit 1; }
+    # süreç adı ve bu ayar, görev çubuğunda qml yerine Prologue simgesi çıksın diye
+    export QT_WAYLAND_DISABLED_INTERFACES=xdg_toplevel_icon_manager_v1 QT_FORCE_STDERR_LOGGING=1 QML_XHR_ALLOW_FILE_READ=1 QT_QUICK_CONTROLS_STYLE="${QT_QUICK_CONTROLS_STYLE:-org.kde.desktop}"
+    secim="$( (exec -a $AD qml6 "$KAYNAK/araclar/Sec.qml" -- "${XDG_DATA_HOME:-$HOME/.local/share}/vantage" "$KAYNAK/varsayilan" "${XDG_CONFIG_HOME:-$HOME/.config}/prologue-sahneler" "$(dil)") 2>&1 | tee >(grep -v 'PROLOGUE_SECIM' >&2) | sed -n 's/.*PROLOGUE_SECIM //p')"
+    [ -n "$secim" ] || exit 0
+    mapfile -t s <<< "$secim"; kur "${s[@]}" ;;
+  *) echo "Bilinmeyen komut: $1" >&2; sed -n '2,6p' "$0" | cut -c3- >&2; exit 2 ;;
+esac

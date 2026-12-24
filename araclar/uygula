@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Hazırlanan sahneleri sisteme yerleştirir. Yönetici yetkisiyle çalışır.
+#   uygula <hazirla çıktısı> <dil>
+set -euo pipefail
+[ "$(id -u)" = 0 ] || { echo "Yönetici yetkisi gerekli." >&2; exit 1; }
+GELEN="$(realpath "$1")"; DIL="${2:-}"
+KAYNAK="$(dirname "$(dirname "$(realpath "$0")")")"
+GIRIS=/usr/share/sddm/themes/prologue; ACILIS=/usr/share/plymouth/themes/prologue; DURUM=/var/lib/prologue
+[ -s "$GELEN/sahneler/sahneler.js" ] || { echo "Hazırlanmış sahne yok: $GELEN" >&2; exit 1; }
+mkdir -p "$DURUM"
+
+# ---- giriş ekranı ----
+yeni="$(mktemp -d /usr/share/sddm/themes/.prologue.XXXXXX)"
+cp -r --no-preserve=all "$KAYNAK/giris/." "$yeni/"; cp -r --no-preserve=all "$GELEN/sahneler" "$yeni/"
+[ ! -f "$GIRIS/theme.conf.user" ] || cp --no-preserve=all "$GIRIS/theme.conf.user" "$yeni/"
+if [ ! -f "$yeni/theme.conf.user" ]; then case "$DIL" in tr|en) printf '[General]\ndil=%s\n' "$DIL" > "$yeni/theme.conf.user" ;; esac; fi
+find "$yeni" -type d -exec chmod 755 {} +; find "$yeni" -type f -exec chmod 644 {} +
+rm -rf "$GIRIS"; mv "$yeni" "$GIRIS"
+mkdir -p /etc/sddm.conf.d
+printf '# Prologue kaldırılınca silinir\n[Theme]\nCurrent=prologue\n' > /etc/sddm.conf.d/zz-prologue.conf
+# /etc/sddm.conf her şeyin üstündedir; orada başka tema yazılıysa yedekleyip değiştir
+if [ -f /etc/sddm.conf ] && grep -qE '^Current=' /etc/sddm.conf && ! grep -qx 'Current=prologue' /etc/sddm.conf; then
+  cp -n /etc/sddm.conf "$DURUM/sddm.conf.yedek"; sed -i 's/^Current=.*/Current=prologue/' /etc/sddm.conf
+fi
+echo "Giriş ekranı hazır."
+systemctl is-enabled --quiet sddm.service 2>/dev/null || echo "Not: giriş yöneticin SDDM değil; giriş ekranı ancak SDDM açıkken görünür."
+
+# ---- açılış ekranı ----
+if ! command -v plymouth-set-default-theme >/dev/null; then echo "plymouth kurulu değil, açılış animasyonu atlandı."; exit 0; fi
+ozet="$(cat "$GELEN"/acilis/* | sha256sum | cut -d' ' -f1)"
+simdiki="$(plymouth-set-default-theme 2>/dev/null || true)"
+if [ "$simdiki" = prologue ] && [ "$(cat "$DURUM/ozet" 2>/dev/null)" = "$ozet" ]; then echo "Açılış sahnesi aynı, yeniden kurulmadı."; exit 0; fi
+[ "$simdiki" = prologue ] || printf '%s\n' "$simdiki" > "$DURUM/onceki-plymouth"
+rm -rf "$ACILIS"; mkdir -p "$ACILIS"; cp --no-preserve=all "$GELEN"/acilis/* "$ACILIS/"; chmod 755 "$ACILIS"; chmod 644 "$ACILIS"/*
+plymouth-set-default-theme prologue
+echo "Önyükleme görüntüsü yenileniyor, bir dakika kadar sürebilir..."
+if ! "$KAYNAK/araclar/onyukleme"; then
+  echo "Önyükleme görüntüsü yenilenemedi; önceki açılış teması geri alındı." >&2
+  [ -z "$simdiki" ] || plymouth-set-default-theme "$simdiki"
+  "$KAYNAK/araclar/onyukleme" >/dev/null 2>&1 || true
+  exit 1
+fi
+printf '%s\n' "$ozet" > "$DURUM/ozet"
+echo "Açılış animasyonu hazır."
+grep -qw splash /proc/cmdline || echo "Not: çekirdek satırında 'splash' yok; eklemezsen açılış animasyonu görünmez."

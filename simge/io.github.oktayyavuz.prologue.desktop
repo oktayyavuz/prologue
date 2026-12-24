@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Prologue
+GenericName=Boot and login scenes
+GenericName[tr]=Açılış ve giriş sahneleri
+Comment=Choose what you see while the computer boots and at the login screen
+Comment[tr]=Bilgisayar açılırken ve giriş ekranında ne göreceğini seç
+Exec=/usr/local/bin/prologue
+Icon=io.github.oktayyavuz.prologue
+Categories=Settings;DesktopSettings;
+Keywords=sddm;plymouth;login;boot;açılış;giriş;

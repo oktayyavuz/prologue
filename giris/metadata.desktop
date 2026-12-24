@@ -1,0 +1,16 @@
+[SddmGreeterTheme]
+Name=Prologue
+Description=Full-screen live scenes that continue from the boot animation
+Description[tr]=Açılış animasyonundan devam eden, tam ekran canlı sahneler
+Author=Oktay Yavuz
+Copyright=(c) 2026 Oktay Yavuz
+License=GPL-3.0-or-later
+Type=sddm-theme
+Version=1.0.0
+Website=https://github.com/oktayyavuz/prologue
+Screenshot=onizleme.jpg
+MainScript=Main.qml
+ConfigFile=theme.conf
+Theme-Id=prologue
+Theme-API=2.0
+QtVersion=6

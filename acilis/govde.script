@@ -1,0 +1,185 @@
+# Prologue: sahne çapraz parçalar halinde siyah-beyaz birleşir, sistem açıldıkça
+# parçalar renklenir. Kapanışta tersi olur. Saniyede 50 kare çizilir.
+# EN, BOY, PARCA, ADIM ve EGIM bu dosyanın başına hazirla tarafından yazılır.
+
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
+
+ekran_en = Window.GetWidth();
+ekran_boy = Window.GetHeight();
+olcek = ekran_en / EN;
+if (ekran_boy / BOY > olcek) olcek = ekran_boy / BOY;
+sol = Window.GetX() + (ekran_en - EN * olcek) / 2;
+ust = Window.GetY() + (ekran_boy - BOY * olcek) / 2;
+
+mod = Plymouth.GetMode();
+kapanis = 0;
+if (mod == "shutdown" || mod == "reboot") kapanis = 1;
+
+fun yukle(ad) {
+    local.r = Image(ad);
+    if (olcek > 1.001 || olcek < 0.999)
+        r = r.Scale(Math.Int(r.GetWidth() * olcek + 0.5), Math.Int(r.GetHeight() * olcek + 0.5));
+    return r;
+}
+
+fun yumusak(t) {
+    if (t <= 0) return 0;
+    if (t >= 1) return 1;
+    return t * t * (3 - 2 * t);
+}
+
+for (i = 0; i < PARCA; i++) {
+    murekkep[i] = Sprite(yukle("murekkep-" + i + ".png"));
+    murekkep[i].SetZ(1);
+    murekkep[i].SetOpacity(0);
+    renk[i] = Sprite(yukle("renk-" + i + ".png"));
+    renk[i].SetZ(2);
+    renk[i].SetOpacity(0);
+    x0[i] = sol + (i * ADIM - EGIM) * olcek;
+    yon[i] = 1;
+    if (i % 2 == 0) yon[i] = -1;
+    boya[i] = 0;        # rengin ne kadarı geldi
+    boyaniyor[i] = 0;
+}
+
+# Renklenme sırası: ortadan dışarı, düzensiz
+dizi[0] = 3; dizi[1] = 5; dizi[2] = 1; dizi[3] = 6; dizi[4] = 2; dizi[5] = 7; dizi[6] = 0; dizi[7] = 4;
+
+# kalan: 0 yerinde, 1 ekranın dışında
+fun yerlestir(s, i, kalan) {
+    s.SetX(Math.Int(x0[i] - yon[i] * kalan * EGIM * olcek + 0.5));
+    s.SetY(Math.Int(ust + yon[i] * kalan * BOY * olcek + 0.5));
+}
+
+kare = 0;
+ilerleme = 0;
+sayi = 0;       # renklenmeye başlayan parça
+son_boya = 0;
+
+fun acilis_karesi() {
+    # 1. parçalar kayarak birleşir
+    if (kare <= 75) {
+        for (i = 0; i < PARCA; i++) {
+            local.t = (kare - i * 4) / 44;
+            if (t > 0) {
+                if (t > 1) t = 1;
+                local.k = 1 - t;
+                k = k * k * k * k;
+                yerlestir(murekkep[i], i, k);
+                murekkep[i].SetOpacity(1);
+            }
+        }
+        if (kare == 75) for (i = 0; i < PARCA; i++) yerlestir(renk[i], i, 0);
+        return;
+    }
+    # 2. açılış ilerledikçe, en geç her 0,35 saniyede bir, bir parça renklenir
+    if (sayi < PARCA) {
+        if ((ilerleme * (PARCA + 1) > sayi + 1 && kare - son_boya > 7) || kare - son_boya > 17) {
+            boyaniyor[dizi[sayi]] = 1;
+            sayi++;
+            son_boya = kare;
+        }
+    }
+    for (i = 0; i < PARCA; i++) {
+        if (boyaniyor[i] && boya[i] < 1) {
+            boya[i] += 0.07;
+            if (boya[i] > 1) boya[i] = 1;
+            renk[i].SetOpacity(yumusak(boya[i]));
+        }
+    }
+    # 3. açılış uzarsa donmuş görünmesin: soldan sağa ağır bir solma dolaşır
+    if (sayi == PARCA && kare - son_boya > 60) {
+        for (i = 0; i < PARCA; i++) {
+            local.f = (kare - son_boya - 60) / 40 - i * 0.45;
+            if (f > 0) renk[i].SetOpacity(1 - 0.3 * (1 - Math.Cos(f)));
+        }
+    }
+}
+
+fun kapanis_karesi() {
+    if (kare == 1) for (i = 0; i < PARCA; i++) { yerlestir(murekkep[i], i, 0); yerlestir(renk[i], i, 0); }
+    for (i = 0; i < PARCA; i++) {
+        local.s = 0;
+        for (j = 0; j < PARCA; j++) if (dizi[j] == i) s = j;
+        # belirir, rengi çekilir, kayıp gider
+        if (kare <= 10) renk[i].SetOpacity(yumusak(kare / 10));
+        else {
+            murekkep[i].SetOpacity(1);
+            local.b = (kare - 14 - s * 3) / 11;
+            if (b <= 1.1) renk[i].SetOpacity(1 - yumusak(b));
+        }
+        local.t = (kare - 46 - i * 3) / 30;
+        if (t > 0 && t <= 1.05) {
+            if (t > 1) t = 1;
+            yerlestir(murekkep[i], i, t * t * t);
+            if (t == 1) murekkep[i].SetOpacity(0);
+        }
+    }
+}
+
+fun yenile() {
+    kare++;
+    if (kapanis) kapanis_karesi();
+    else acilis_karesi();
+}
+Plymouth.SetRefreshFunction(yenile);
+
+fun ilerle(sure, oran) { ilerleme = oran; }
+Plymouth.SetBootProgressFunction(ilerle);
+
+# ---- disk parolası ----
+kutu.resim = yukle("kutu.png");
+kutu.s = Sprite(kutu.resim);
+kutu.s.SetZ(10);
+kutu.s.SetOpacity(0);
+kutu.x = Window.GetX() + (ekran_en - kutu.resim.GetWidth()) / 2;
+kutu.y = Window.GetY() + ekran_boy * 0.62;
+kutu.s.SetPosition(kutu.x, kutu.y, 10);
+centik = yukle("centik.png");
+nokta.adet = 0;   # işlevin içinde kalıcı olsun diye burada tanımlı
+soru.s = Sprite();
+soru.s.SetZ(11);
+
+fun parola_sor(istem, adet) {
+    kutu.s.SetOpacity(1);
+    local.r = Image.Text(istem, 1, 1, 1, 0.85, "Sans 15");
+    soru.s.SetImage(r);
+    soru.s.SetOpacity(1);
+    soru.s.SetPosition(Window.GetX() + (ekran_en - r.GetWidth()) / 2, kutu.y + kutu.resim.GetHeight() * 0.24 - r.GetHeight() / 2, 11);
+    local.adim = centik.GetWidth() + 4 * olcek;
+    local.sigan = Math.Int((kutu.resim.GetWidth() - 60 * olcek) / adim);
+    if (adet > sigan) adet = sigan;
+    local.b = Window.GetX() + (ekran_en - adet * adim) / 2;
+    for (i = 0; i < adet || nokta[i]; i++) {
+        if (i < adet) {
+            if (!nokta[i]) nokta[i] = Sprite(centik);
+            nokta[i].SetPosition(b + i * adim, kutu.y + kutu.resim.GetHeight() * 0.66 - centik.GetHeight() / 2, 12);
+            nokta[i].SetOpacity(1);
+        } else nokta[i].SetOpacity(0);
+    }
+}
+fun normal() {
+    kutu.s.SetOpacity(0);
+    soru.s.SetOpacity(0);
+    for (i = 0; nokta[i]; i++) nokta[i].SetOpacity(0);
+}
+Plymouth.SetDisplayPasswordFunction(parola_sor);
+Plymouth.SetDisplayNormalFunction(normal);
+
+# ---- iletiler (disk denetimi, güncelleme) ----
+ileti.s = Sprite();
+serit.resim = Image("kutu.png").Scale(ekran_en, Math.Int(54 * olcek));
+serit.s = Sprite(serit.resim);
+serit.s.SetPosition(Window.GetX(), Window.GetY() + ekran_boy * 0.925, 10);
+serit.s.SetOpacity(0);
+fun ileti_goster(metin) {
+    local.r = Image.Text(metin, 1, 1, 1, 0.9, "Sans 13");
+    ileti.s.SetImage(r);
+    ileti.s.SetPosition(Window.GetX() + (ekran_en - r.GetWidth()) / 2, Window.GetY() + ekran_boy * 0.925 + (serit.resim.GetHeight() - r.GetHeight()) / 2, 11);
+    serit.s.SetOpacity(1);
+    ileti.s.SetOpacity(1);
+}
+fun ileti_gizle(metin) { ileti.s.SetOpacity(0); serit.s.SetOpacity(0); }
+Plymouth.SetMessageFunction(ileti_goster);
+Plymouth.SetHideMessageFunction(ileti_gizle);

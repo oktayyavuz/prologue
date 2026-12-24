@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Prologue
+Description=The first scene of the day, inked in and then coloured while the system boots
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/prologue
+ScriptFile=/usr/share/plymouth/themes/prologue/prologue.script
